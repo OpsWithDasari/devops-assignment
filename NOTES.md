@@ -78,3 +78,28 @@ Trusting roleB's specific ARN restricts the trust relationship to that particula
 This follows the principle of least privilege and reduces the risk of unauthorized cross-account access.
 
 The source principal must still have permission to call `sts:AssumeRole`, and applicable SCPs, permission boundaries and explicit denies must also be considered.
+
+### Task 4 — Least-Privilege IAM Policy
+
+I created a custom IAM policy for the CI user instead of attaching broad managed policies such as PowerUserAccess or AdministratorAccess.
+
+**Permissions included:**
+
+1. ECR authentication and Docker image push permissions, restricted to the `devops-app` repository.
+2. ECS task definition registration and description permissions.
+3. ECS service update and description permissions, restricted to the `devops-service`.
+4. IAM PassRole permissions restricted to the two required ECS task roles.
+5. S3 ListBucket and GetObject permissions for the build artifacts bucket.
+
+**Permissions deliberately excluded:**
+
+- EC2 permissions: The pipeline does not provision or manage EC2 instances.
+- IAM administration: The pipeline does not need to create or modify IAM users, groups, policies or roles.
+- S3 write and delete permissions: The pipeline only needs to read existing build artifacts.
+- ECR repository administration: The pipeline does not need to create, delete or modify repository settings.
+- ECS cluster administration: The pipeline only needs to deploy to the specified service.
+- AdministratorAccess: Broad administrative permissions are unnecessary and increase security risks.
+
+I followed the principle of least privilege by granting only the permissions necessary for the defined CI/CD workflow.
+
+Some ECS task-definition APIs require wildcard resource scope. Where AWS supports resource-level restrictions, these should be applied and validated against the service authorization reference.
