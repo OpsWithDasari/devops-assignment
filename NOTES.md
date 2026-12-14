@@ -145,4 +145,4 @@ Object-level permissions use:
 
 I also restricted the actions to the required S3 operations.
 
-This ensures roleC receives access only to the designated S3 bucket rather than every bucket in the account.
+This ensures roleC receives access only to the designated S3 bucket rather than every bucket in the account. 
