@@ -31,3 +31,26 @@ I selected this instance because it represents a production-critical workload. A
 I created two outputs:
 - `instance_ids`: Instance name mapped to EC2 instance ID.
 - `private_ips`: Instance name mapped to private IP address.
+
+### Task 2 — Remote State and Locking
+
+Initially, Terraform stores its state locally in `terraform.tfstate`.
+
+If two engineers run Terraform apply simultaneously using independent local state files, Terraform cannot coordinate their operations. Both engineers might attempt to modify the same infrastructure, causing conflicting resource changes, duplicate resources or inconsistent state.
+
+To address this, I configured an S3 backend for centralized remote state storage and a DynamoDB table for state locking.
+
+**S3 responsibilities:**
+- Stores Terraform state centrally.
+- Allows authorized team members to access shared state.
+- Supports versioning for state recovery.
+- Supports server-side encryption.
+
+**DynamoDB responsibilities:**
+- Provides a lock mechanism during Terraform operations.
+- Prevents simultaneous state modifications.
+- Prevents multiple engineers from modifying the same state concurrently.
+
+When one engineer runs Terraform apply, Terraform acquires the state lock. Another engineer attempting a conflicting operation cannot acquire the same lock until it is released.
+
+This helps prevent concurrent state modifications and reduces the risk of infrastructure inconsistencies.
