@@ -54,3 +54,27 @@ To address this, I configured an S3 backend for centralized remote state storage
 When one engineer runs Terraform apply, Terraform acquires the state lock. Another engineer attempting a conflicting operation cannot acquire the same lock until it is released.
 
 This helps prevent concurrent state modifications and reduces the risk of infrastructure inconsistencies.
+
+### Task 3 — Multi-Account IAM and Cross-Account Access
+
+**1. Would I provide engine and ci IAM users with access keys in production?**
+
+I would avoid long-lived IAM user access keys in a real production environment wherever possible.
+
+For human engineers, I would prefer AWS IAM Identity Center with federated access and temporary credentials.
+
+For CI/CD pipelines, I would prefer OIDC federation between the CI/CD platform and AWS IAM roles.
+
+This eliminates the need to store long-lived AWS access keys in pipeline secrets and reduces the risk of credential exposure.
+
+If IAM users are unavoidable for legacy systems, I would apply strict least-privilege permissions, credential rotation, monitoring and secure secret storage.
+
+**2. Why trust roleB's specific ARN instead of the entire Account A root?**
+
+If roleC trusts the entire Account A root principal, Account A principals may be able to assume roleC if they are separately granted permission to call `sts:AssumeRole`.
+
+Trusting roleB's specific ARN restricts the trust relationship to that particular IAM role.
+
+This follows the principle of least privilege and reduces the risk of unauthorized cross-account access.
+
+The source principal must still have permission to call `sts:AssumeRole`, and applicable SCPs, permission boundaries and explicit denies must also be considered.
