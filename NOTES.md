@@ -103,3 +103,46 @@ I created a custom IAM policy for the CI user instead of attaching broad managed
 I followed the principle of least privilege by granting only the permissions necessary for the defined CI/CD workflow.
 
 Some ECS task-definition APIs require wildcard resource scope. Where AWS supports resource-level restrictions, these should be applied and validated against the service authorization reference.
+
+### Task 5 — Find and Fix the Bug
+
+I identified two issues in the original Terraform configuration.
+
+**Bug 1: Incorrect IAM principal ARN**
+
+The original trust policy used:
+
+`arn:aws:iam::000000000000:user/roleB`
+
+This ARN refers to an IAM user, but roleB is an IAM role.
+
+Therefore, the principal did not represent the intended IAM identity.
+
+I corrected it to:
+
+`arn:aws:iam::000000000000:role/roleB`
+
+Now roleC trusts the intended role from Account A.
+
+**Bug 2: Overly permissive S3 permissions**
+
+The original permissions policy used:
+
+- `s3:*`
+- `Resource = "*"`
+
+This grants unnecessarily broad S3 access instead of restricting access to the required bucket.
+
+I corrected the permissions by separating bucket-level and object-level resources.
+
+Bucket-level permissions use:
+
+`arn:aws:s3:::company-cross-account-data`
+
+Object-level permissions use:
+
+`arn:aws:s3:::company-cross-account-data/*`
+
+I also restricted the actions to the required S3 operations.
+
+This ensures roleC receives access only to the designated S3 bucket rather than every bucket in the account.
