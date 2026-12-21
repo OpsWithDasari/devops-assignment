@@ -1,49 +1,120 @@
-### Task 1 — Multi-Instance EC2 Provisioning
+# Multi-Instance EC2 Provisioning
 
-I used a single map variable called `instances` to define all five EC2 instances.
-`
-variable "instances" {
-  description = "Configuration for all EC2 instances"
+## 1. Objective
 
-  type = map(object({
-    instance_type = string
-    volume_type   = string
-    volume_size   = number
-    key_name      = string
-    iops          = optional(number)
-  }))
+Provision five EC2 instances using a reusable Terraform module.
+
+All five instances are configured through one map variable named `instances`.
+
+## 2. Instance Configuration
+
+| Instance | Instance Type | Volume Type | Size | Key Pair |
+|---|---|---|---|---|
+| app-server-01 | t3.micro | gp3 | 20 GB | dev-key-01 |
+| app-server-02 | t3.small | gp2 | 30 GB | dev-key-02 |
+| app-server-03 | t3.medium | io1 | 50 GB | dev-key-03 |
+| app-server-04 | t3.large | gp3 | 40 GB | dev-key-04 |
+| app-server-05 | t3.xlarge | io2 | 100 GB | dev-key-05 |
+
+## 3. Single Input Variable
+
+The instances map contains all EC2 configuration details.
+
+Terraform uses for_each to create instances dynamically.
+
+Benefits:
+- Avoids five separate hardcoded resource blocks.
+- Makes the module reusable.
+- Makes instance configuration easier to maintain.
+- Allows adding or removing instances through configuration.
+
+## 4. EBS Volume Configuration
+
+Different root volume types are configured:
+
+- gp2: General-purpose SSD.
+- gp3: General-purpose SSD with configurable performance.
+- io1: Provisioned IOPS SSD.
+- io2: Higher durability Provisioned IOPS SSD.
+
+The io1 and io2 volumes have IOPS explicitly configured.
+
+All root volumes are encrypted.
+
+## 5. Lifecycle Protection
+
+Protected instance: app-server-05.
+
+Reason:
+
+This instance represents an important application server.
+Accidental deletion could cause application downtime and
+business impact.
+
+Therefore, Terraform uses:
+
+lifecycle {
+  prevent_destroy = true
 }
-`
 
-Each instance has its own:
-- Instance type
-- Root volume type
-- Root volume size
-- SSH key pair
+This prevents Terraform from destroying the protected instance
+during normal Terraform operations.
 
-I used Terraform `for_each` to provision instances dynamically rather than creating five separate hardcoded resources.
+Note: Removing the entire protected resource configuration can
+remove this protection. Keep the resource block in configuration
+and use additional AWS IAM controls and backups for protection.
 
-**Storage configuration:**
+## 6. Tagging
 
-Four instances use general-purpose storage, and one instance (`database-server`) uses io2 storage with provisioned IOPS.
+Every EC2 instance receives:
 
-**Lifecycle protection:**
+- Name
+- Environment
+- Owner
 
-I selected `production-db` as the protected instance.
+These tags help with:
+- Resource identification.
+- Cost allocation.
+- Environment separation.
+- Operational ownership.
 
-I configured:
+## 7. Outputs
 
-`lifecycle { prevent_destroy = true }`
+Two output maps are created:
 
-This prevents Terraform from accidentally destroying the protected instance during a normal Terraform destroy or a plan that requires replacement.
+1. instance_ids: Instance name mapped to instance ID.
+2. private_ips: Instance name mapped to private IP.
 
-I selected this instance because it represents a production-critical workload. Accidental deletion could cause service disruption or data availability issues.
+These outputs can be consumed by other Terraform modules.
 
-**Outputs:**
+## 8. Security
 
-I created two outputs:
-- `instance_ids`: Instance name mapped to EC2 instance ID.
-- `private_ips`: Instance name mapped to private IP address.
+- Root EBS volumes are encrypted.
+- Existing approved key pairs are used.
+- Security groups should follow least privilege.
+- EC2 instances should use private subnets where possible.
+- Use IAM roles instead of hardcoded AWS credentials.
+- Store Terraform state securely in an encrypted S3 backend.
+- Enable state locking using S3 lockfiles.
+
+## 9. Scalability
+
+To provision another EC2 instance, add one entry to the
+instances map.
+
+No additional EC2 resource block is required.
+
+## 10. Important Terraform Concepts
+
+- Modules
+- Variables
+- Object and map data types
+- for_each
+- Conditional filtering
+- Dynamic resource provisioning
+- Lifecycle management
+- Outputs
+- Resource tagging
 
 ### Task 2 — Remote State and Locking
 
