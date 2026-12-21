@@ -1,9 +1,3 @@
-# NOTES — Senior Infrastructure Engineer DevOps Assignment
-
-This document explains the implementation, security decisions, operational workflow, and the answers requested in Tasks 1–5.
-
----
-
 # 1. Task 1 — Multi-Instance EC2 Provisioning
 
 ## Design
