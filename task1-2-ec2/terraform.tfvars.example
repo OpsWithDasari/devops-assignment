@@ -1,0 +1,65 @@
+aws_region = "ap-south-1"
+
+# Replace with IDs from your VPC. Prefer private subnets and tightly scoped SG rules.
+subnet_id          = "subnet-0123456789abcdef0"
+security_group_ids = ["sg-0123456789abcdef0"]
+
+common_tags = {
+  Project     = "devops-assignment"
+  ManagedBy   = "Terraform"
+  CostCenter  = "engineering"
+}
+
+# Generate each public key, for example:
+# ssh-keygen -t ed25519 -f ./keys/app-01
+# Supply the contents of app-01.pub below. Never put private keys in tfvars/Git.
+instances = {
+  app-01 = {
+    instance_type        = "t3.micro"
+    root_volume_type     = "gp3"
+    root_volume_size     = 20
+    key_name             = "devops-app-01"
+    public_key_openssh   = "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY_1"
+    environment          = "dev"
+    owner                = "platform"
+    protect_from_destroy = true
+  }
+  app-02 = {
+    instance_type      = "t3.small"
+    root_volume_type   = "gp2"
+    root_volume_size   = 25
+    key_name           = "devops-app-02"
+    public_key_openssh = "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY_2"
+    environment        = "test"
+    owner              = "platform"
+  }
+  app-03 = {
+    instance_type      = "t3.medium"
+    root_volume_type   = "gp3"
+    root_volume_size   = 30
+    key_name           = "devops-app-03"
+    public_key_openssh = "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY_3"
+    environment        = "test"
+    owner              = "payments"
+  }
+  app-04 = {
+    instance_type      = "m6i.large"
+    root_volume_type   = "io1"
+    root_volume_size   = 40
+    root_volume_iops   = 3000
+    key_name           = "devops-app-04"
+    public_key_openssh = "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY_4"
+    environment        = "prod"
+    owner              = "payments"
+  }
+  app-05 = {
+    instance_type      = "c6i.large"
+    root_volume_type   = "io2"
+    root_volume_size   = 50
+    root_volume_iops   = 3000
+    key_name           = "devops-app-05"
+    public_key_openssh = "ssh-ed25519 REPLACE_WITH_PUBLIC_KEY_5"
+    environment        = "prod"
+    owner              = "platform"
+  }
+}

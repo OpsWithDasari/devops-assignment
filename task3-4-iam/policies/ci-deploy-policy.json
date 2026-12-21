@@ -1,9 +1,8 @@
-
 {
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "ECRAuthentication",
+      "Sid": "AuthenticateToECR",
       "Effect": "Allow",
       "Action": [
         "ecr:GetAuthorizationToken"
@@ -11,19 +10,23 @@
       "Resource": "*"
     },
     {
-      "Sid": "PushDockerImages",
+      "Sid": "PushImagesToOneRepository",
       "Effect": "Allow",
       "Action": [
         "ecr:BatchCheckLayerAvailability",
-        "ecr:InitiateLayerUpload",
-        "ecr:UploadLayerPart",
         "ecr:CompleteLayerUpload",
-        "ecr:PutImage"
+        "ecr:InitiateLayerUpload",
+        "ecr:PutImage",
+        "ecr:UploadLayerPart",
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:DescribeImages",
+        "ecr:DescribeRepositories"
       ],
-      "Resource": "arn:aws:ecr:ap-south-1:000000000000:repository/devops-app"
+      "Resource": "${ecr_repository_arn}"
     },
     {
-      "Sid": "RegisterAndDeployECS",
+      "Sid": "RegisterAndInspectTaskDefinitions",
       "Effect": "Allow",
       "Action": [
         "ecs:RegisterTaskDefinition",
@@ -32,23 +35,23 @@
       "Resource": "*"
     },
     {
-      "Sid": "UpdateSpecificECSService",
+      "Sid": "UpdateOnlyTheSpecifiedECSService",
       "Effect": "Allow",
       "Action": [
         "ecs:UpdateService",
         "ecs:DescribeServices"
       ],
-      "Resource": "arn:aws:ecs:ap-south-1:000000000000:service/devops-cluster/devops-service"
+      "Resource": "${ecs_service_arn}"
     },
     {
-      "Sid": "PassOnlyRequiredTaskRoles",
+      "Sid": "PassOnlyTheTaskRolesToECS",
       "Effect": "Allow",
       "Action": [
         "iam:PassRole"
       ],
       "Resource": [
-        "arn:aws:iam::000000000000:role/ecsTaskExecutionRole",
-        "arn:aws:iam::000000000000:role/ecsApplicationTaskRole"
+        "${ecs_task_execution_role_arn}",
+        "${ecs_task_role_arn}"
       ],
       "Condition": {
         "StringEquals": {
@@ -57,20 +60,22 @@
       }
     },
     {
-      "Sid": "ReadBuildArtifacts",
+      "Sid": "ReadOnlyBuildArtifactsFromOneBucket",
       "Effect": "Allow",
       "Action": [
-        "s3:ListBucket"
+        "s3:GetObject",
+        "s3:GetObjectVersion"
       ],
-      "Resource": "arn:aws:s3:::devops-build-artifacts"
+      "Resource": "arn:aws:s3:::${artifact_bucket_name}/*"
     },
     {
-      "Sid": "DownloadBuildArtifacts",
+      "Sid": "ListOnlyTheBuildArtifactBucket",
       "Effect": "Allow",
       "Action": [
-        "s3:GetObject"
+        "s3:ListBucket",
+        "s3:GetBucketLocation"
       ],
-      "Resource": "arn:aws:s3:::devops-build-artifacts/*"
+      "Resource": "arn:aws:s3:::${artifact_bucket_name}"
     }
   ]
 }

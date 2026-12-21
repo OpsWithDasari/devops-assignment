@@ -1,0 +1,22 @@
+aws_region        = "ap-south-1"
+account_a_profile = "account-a"
+account_b_profile = "account-b"
+
+# Replace these placeholders with real 12-digit account IDs.
+account_a_id = "000000000000"
+account_b_id = "111111111111"
+
+# The assignment says roleC gets full access to a single named bucket.
+# This bucket is also used here as the CI build-artifact bucket for demonstration.
+# In production, use separate bucket variables if the use cases are distinct.
+target_bucket_name = "replace-with-one-existing-bucket"
+
+ecr_repository_name = "orders-api"
+ecs_cluster_name    = "production"
+ecs_service_name    = "orders-api"
+
+ecs_task_execution_role_arn = "arn:aws:iam::000000000000:role/ecsTaskExecutionRole"
+ecs_task_role_arn           = "arn:aws:iam::000000000000:role/ordersApiTaskRole"
+
+# Do not put real passwords in this file. The two console users receive
+# randomly generated initial passwords from IAM login profiles and must reset them.

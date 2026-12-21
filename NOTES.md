@@ -1,411 +1,486 @@
-## Multi-Instance EC2 Provisioning
+# NOTES — Senior Infrastructure Engineer DevOps Assignment
 
-### 1. Objective
+This document explains the implementation, security decisions, operational workflow, and the answers requested in Tasks 1–5.
 
-Provision five EC2 instances using a reusable Terraform module.
+---
 
-All five instances are configured through one map variable named `instances`.
+# 1. Task 1 — Multi-Instance EC2 Provisioning
 
-### 2. Instance Configuration
+## Design
 
-| Instance | Instance Type | Volume Type | Size | Key Pair |
-|---|---|---|---|---|
-| app-server-01 | t3.micro | gp3 | 20 GB | dev-key-01 |
-| app-server-02 | t3.small | gp2 | 30 GB | dev-key-02 |
-| app-server-03 | t3.medium | io1 | 50 GB | dev-key-03 |
-| app-server-04 | t3.large | gp3 | 40 GB | dev-key-04 |
-| app-server-05 | t3.xlarge | io2 | 100 GB | dev-key-05 |
+The root module passes one map variable named `instances` to the reusable module `modules/ec2-fleet`.
 
-### 3. Single Input Variable
+Each map entry describes one instance:
 
-The instances map contains all EC2 configuration details.
+- Instance type
+- Root EBS volume type and size
+- Optional IOPS for io1/io2
+- Key pair name and public key
+- Environment and owner tags
+- Whether the instance must be protected from destruction
 
-Terraform uses for_each to create instances dynamically.
+The module uses `for_each`; it does not create five manually written EC2 resource blocks.
 
-Benefits:
-- Avoids five separate hardcoded resource blocks.
-- Makes the module reusable.
-- Makes instance configuration easier to maintain.
-- Allows adding or removing instances through configuration.
+The sample has five different instance types, root volume types/sizes, and key pairs. `app-04` uses io1 and `app-05` uses io2. io1/io2 volumes require provisioned IOPS, so the example supplies IOPS.
 
-### 4. EBS Volume Configuration
+## Why are there two aws_instance resource blocks?
 
-Different root volume types are configured:
+Terraform lifecycle meta-arguments such as `prevent_destroy` are processed while Terraform builds its resource graph. They cannot be dynamically selected with an expression such as:
 
-- gp2: General-purpose SSD.
-- gp3: General-purpose SSD with configurable performance.
-- io1: Provisioned IOPS SSD.
-- io2: Higher durability Provisioned IOPS SSD.
-
-The io1 and io2 volumes have IOPS explicitly configured.
-
-All root volumes are encrypted.
-
-### 5. Lifecycle Protection
-
-Protected instance: app-server-05.
-
-Reason:
-
-This instance represents an important application server.
-Accidental deletion could cause application downtime and
-business impact.
-
-Therefore, Terraform uses:
-
+```hcl
 lifecycle {
-  prevent_destroy = true
+  prevent_destroy = each.value.protect_from_destroy
+}
+```
+
+That is not supported. The module therefore filters the same input map into:
+
+- `local.protected_instances`
+- `local.standard_instances`
+
+The protected resource block has a literal `prevent_destroy = true`; the standard block does not. Both are driven by the same single input map. This is the reliable Terraform pattern for per-instance lifecycle protection.
+
+## Which instance is protected and why?
+
+`app-01` is protected. The example treats it as a foundational application node that should not be deleted accidentally during a routine plan/apply. In a real environment, choose the protected instance based on business criticality and recovery design—not merely its name.
+
+Terraform will reject a plan that destroys `app-01` while the protected resource remains in configuration. To intentionally retire it, follow a controlled change process: review dependencies and backups, obtain approval, remove or change the protection in a separately reviewed change, and then destroy it deliberately. Do not casually remove it from the map and expect Terraform to delete it.
+
+`prevent_destroy` is a guardrail, not a backup or an absolute security boundary. It does not protect an object if the resource configuration itself is removed from the configuration. Use AWS backups, IAM controls, change approvals, and monitoring as additional controls.
+
+## Key-pair handling
+
+Terraform creates the AWS EC2 key-pair records from the supplied OpenSSH public keys. The matching private keys are generated and retained by the operator or secure CI secret system. Do not commit private keys or store them in Terraform variables/state.
+
+Generate keys, for example:
+
+```bash
+mkdir -p keys
+ssh-keygen -t ed25519 -f keys/app-01 -N ""
+ssh-keygen -t ed25519 -f keys/app-02 -N ""
+ssh-keygen -t ed25519 -f keys/app-03 -N ""
+ssh-keygen -t ed25519 -f keys/app-04 -N ""
+ssh-keygen -t ed25519 -f keys/app-05 -N ""
+```
+
+Paste the `.pub` contents into the corresponding `public_key_openssh` values. Keep the private key files out of Git.
+
+## Tags and outputs
+
+Every instance gets:
+
+- `Name`
+- `Environment`
+- `Owner`
+
+It also receives common tags such as Project and ManagedBy. Outputs are maps:
+
+```hcl
+instance_ids_by_name = {
+  app-01 = "i-..."
+  app-02 = "i-..."
 }
 
-This prevents Terraform from destroying the protected instance
-during normal Terraform operations.
+private_ips_by_name = {
+  app-01 = "10.x.x.x"
+  app-02 = "10.x.x.x"
+}
+```
 
-Note: Removing the entire protected resource configuration can
-remove this protection. Keep the resource block in configuration
-and use additional AWS IAM controls and backups for protection.
+The actual values are populated after apply.
 
-### 6. Tagging
+## Senior-level production considerations
 
-Every EC2 instance receives:
-
-- Name
-- Environment
-- Owner
-
-These tags help with:
-- Resource identification.
-- Cost allocation.
-- Environment separation.
-- Operational ownership.
-
-### 7. Outputs
-
-Two output maps are created:
-
-1. instance_ids: Instance name mapped to instance ID.
-2. private_ips: Instance name mapped to private IP.
-
-These outputs can be consumed by other Terraform modules.
-
-### 8. Security
-
+- Prefer private subnets and Systems Manager Session Manager rather than public SSH.
+- Security groups should allow only required application and management traffic.
+- IMDSv2 is enforced using `http_tokens = "required"`.
 - Root EBS volumes are encrypted.
-- Existing approved key pairs are used.
-- Security groups should follow least privilege.
-- EC2 instances should use private subnets where possible.
-- Use IAM roles instead of hardcoded AWS credentials.
-- Store Terraform state securely in an encrypted S3 backend.
-- Enable state locking using S3 lockfiles.
+- Detailed monitoring is enabled; assess the cost before enabling it for a large fleet.
+- Use approved AMIs, image scanning, patch management, backup policies, and drift detection.
+- Add `ebs_optimized`, instance profiles, backup tags, and organization-wide policy controls where required.
+- For production, consider separate environments/accounts and separate state per environment.
 
-### 9. Scalability
+---
 
-To provision another EC2 instance, add one entry to the
-instances map.
+# 2. Task 2 — Remote State and Locking
 
-No additional EC2 resource block is required.
+## Bootstrap order
 
-### 10. Important Terraform Concepts
+A backend cannot create the S3 bucket that it needs in order to store its own state. Therefore, the repository has a separate `bootstrap-state` stack.
 
-- Modules
-- Variables
-- Object and map data types
-- for_each
-- Conditional filtering
-- Dynamic resource provisioning
-- Lifecycle management
-- Outputs
-- Resource tagging
+First deploy the bootstrap resources with local state:
 
-
-# Task 2 - Remote State and State Locking
-
-## 1. Objective
-
-Configure Terraform remote state using:
-
-- Amazon S3 for remote state storage.
-- DynamoDB for state locking.
-- S3 versioning for state recovery.
-- Server-side encryption for data protection.
-
-## 2. S3 Backend
-
-Terraform state is stored in:
-
-Bucket: my-company-terraform-state-2026
-
-Key: ec2-multi-instance/dev/terraform.tfstate
-
-Region: ap-south-1
-
-Encryption: Enabled
-
-Versioning: Enabled
-
-Public access: Blocked
-
-## 3. DynamoDB State Locking
-
-DynamoDB table:
-
-terraform-state-lock
-
-Partition key:
-
-LockID (String)
-
-Terraform uses this table to coordinate access to the state file.
-
-## 4. Problem With Local State
-
-Previously, Terraform state was stored locally in terraform.tfstate.
-
-If two engineers executed terraform apply simultaneously
-from different machines, each machine could have its own
-independent state file.
-
-This creates risks:
-
-- Both engineers may believe they own the latest state.
-- Both may attempt to modify the same AWS resources.
-- One engineer may overwrite or lose state updates.
-- State drift and inconsistent infrastructure tracking may occur.
-
-Local state locking, when supported, only coordinates
-operations sharing the same local state and lock mechanism.
-It does not coordinate independent machines.
-
-## 5. How Remote State Locking Solves This
-
-With the S3 backend and DynamoDB locking:
-
-1. Engineer A executes terraform apply.
-2. Terraform requests a lock using DynamoDB.
-3. DynamoDB allows Engineer A to acquire the lock.
-4. Engineer A executes the Terraform changes.
-5. Engineer B attempts terraform apply.
-6. Terraform detects that the state is already locked.
-7. Engineer B's operation waits or fails with a lock error.
-8. After Engineer A completes, Terraform releases the lock.
-9. Engineer B can then acquire the lock and proceed.
-
-This prevents concurrent Terraform operations against
-the same state from proceeding simultaneously.
-
-## 6. Benefits
-
-- Centralized state storage.
-- Prevents concurrent state modifications.
-- Supports multiple engineers and CI/CD pipelines.
-- S3 versioning enables recovery of previous state versions.
-- Encryption protects state data.
-- Better infrastructure management and collaboration.
-
-## 7. Production Best Practices
-
-- Use a dedicated S3 bucket for Terraform state.
-- Enable S3 versioning.
-- Enable SSE-KMS encryption for sensitive environments.
-- Block public access.
-- Apply least-privilege IAM policies.
-- Restrict access to the state bucket.
-- Use separate state keys for dev, test and production.
-- Enable CloudTrail data events for S3 auditing.
-- Never commit terraform.tfstate to Git.
-- Never manually delete a lock while Terraform is running.
-- Use terraform force-unlock only after verifying that
-  the lock belongs to an abandoned operation.
-
-## 8. Important Commands
-
-Initialize backend:
-
-terraform init
-
-Migrate local state:
-
-terraform init -migrate-state
-
-Check state:
-
-terraform state list
-
-Create execution plan:
-
-terraform plan
-
-Apply changes:
-
-terraform apply
-
-Inspect state:
-
-terraform show
-
-
-## Task 3 — Multi-Account IAM and Cross-Account Access
-
-**1. Would I provide engine and ci IAM users with access keys in production?**
-
-I would avoid long-lived IAM user access keys in a real production environment wherever possible.
-
-For human engineers, I would prefer AWS IAM Identity Center with federated access and temporary credentials.
-
-For CI/CD pipelines, I would prefer OIDC federation between the CI/CD platform and AWS IAM roles.
-
-This eliminates the need to store long-lived AWS access keys in pipeline secrets and reduces the risk of credential exposure.
-
-If IAM users are unavoidable for legacy systems, I would apply strict least-privilege permissions, credential rotation, monitoring and secure secret storage.
-
-**2. Why trust roleB's specific ARN instead of the entire Account A root?**
-
-If roleC trusts the entire Account A root principal, Account A principals may be able to assume roleC if they are separately granted permission to call `sts:AssumeRole`.
-
-Trusting roleB's specific ARN restricts the trust relationship to that particular IAM role.
-
-This follows the principle of least privilege and reduces the risk of unauthorized cross-account access.
-
-The source principal must still have permission to call `sts:AssumeRole`, and applicable SCPs, permission boundaries and explicit denies must also be considered.
-
-## Task 4 — Least-Privilege IAM Policy
-
-I created a custom IAM policy for the CI user instead of attaching broad managed policies such as PowerUserAccess or AdministratorAccess.
-
-**Permissions included:**
-
-1. ECR authentication and Docker image push permissions, restricted to the `devops-app` repository.
-2. ECS task definition registration and description permissions.
-3. ECS service update and description permissions, restricted to the `devops-service`.
-4. IAM PassRole permissions restricted to the two required ECS task roles.
-5. S3 ListBucket and GetObject permissions for the build artifacts bucket.
-
-**Permissions deliberately excluded:**
-
-- EC2 permissions: The pipeline does not provision or manage EC2 instances.
-- IAM administration: The pipeline does not need to create or modify IAM users, groups, policies or roles.
-- S3 write and delete permissions: The pipeline only needs to read existing build artifacts.
-- ECR repository administration: The pipeline does not need to create, delete or modify repository settings.
-- ECS cluster administration: The pipeline only needs to deploy to the specified service.
-- AdministratorAccess: Broad administrative permissions are unnecessary and increase security risks.
-
-I followed the principle of least privilege by granting only the permissions necessary for the defined CI/CD workflow.
-
-Some ECS task-definition APIs require wildcard resource scope. Where AWS supports resource-level restrictions, these should be applied and validated against the service authorization reference.
-
-## Task 5 — Find and Fix the Bug
-
-I identified two issues in the original Terraform configuration.
-
-**Bug 1: Incorrect IAM principal ARN**
-
-The original trust policy used:
-
-`arn:aws:iam::000000000000:user/roleB`
-
-This ARN refers to an IAM user, but roleB is an IAM role.
-
-Therefore, the principal did not represent the intended IAM identity.
-
-I corrected it to:
-
-`arn:aws:iam::000000000000:role/roleB`
-
-Now roleC trusts the intended role from Account A.
-
-**Bug 2: Overly permissive S3 permissions**
-
-The original permissions policy used:
-
-- `s3:*`
-- `Resource = "*"`
-
-This grants unnecessarily broad S3 access instead of restricting access to the required bucket.
-
-I corrected the permissions by separating bucket-level and object-level resources.
-
-Bucket-level permissions use:
-
-`arn:aws:s3:::company-cross-account-data`
-
-Object-level permissions use:
-
-`arn:aws:s3:::company-cross-account-data/*`
-
-I also restricted the actions to the required S3 operations.
-
-This ensures roleC receives access only to the designated S3 bucket rather than every bucket in the account. 
-
-### Validation and execution commands
-Before submitting the assignment, validate all Terraform configurations.
-## Task 1 — EC2
-`
+```bash
+cd task1-2-ec2/bootstrap-state
 terraform init
 terraform fmt -recursive
 terraform validate
-terraform plan
-terraform apply
-`
+terraform plan \
+  -var="state_bucket_name=your-globally-unique-state-bucket"
+terraform apply \
+  -var="state_bucket_name=your-globally-unique-state-bucket"
+```
 
-#Verify:
-`terraform output instance_ids
-terraform output private_ips`
+The bootstrap creates:
 
+- S3 bucket for state
+- S3 versioning
+- Default server-side encryption
+- S3 public-access block
+- Bucket ownership controls
+- DynamoDB lock table with `LockID` partition key
+- DynamoDB point-in-time recovery and encryption
 
-#Verify instances in AWS:
-`aws ec2 describe-instances \
-  --query 'Reservations[*].Instances[*].[InstanceId,InstanceType,PrivateIpAddress,State.Name]'`
+Copy the output values into `task1-2-ec2/backend.hcl` (copy `backend.hcl.example` first).
 
+Then initialize the EC2 stack:
 
-##Task 2 — Remote state
-`terraform init -backend-config=backend.hcl
-terraform state list
-terraform plan`
+```bash
+cd ../
+cp backend.hcl.example backend.hcl
+# Edit backend.hcl with the actual bucket name and region.
 
+terraform init -backend-config=backend.hcl -migrate-state
+```
 
-#Check S3:
-`aws s3 ls s3://my-company-terraform-state-123456/`
+`-migrate-state` asks Terraform to copy the existing local state into the configured S3 backend. Back up the local state before migration and verify the remote state after migration.
 
+After initialization:
 
-#Check DynamoDB:
-`aws dynamodb describe-table \
-  --table-name terraform-state-lock`
-
-
-## Task 3 — IAM
-#Verify users:
-`aws iam list-users`
-
-
-#Verify groups:
-`aws iam list-groups`
-
-
-#Verify roles:
-`aws iam list-roles \
-  --query 'Roles[*].RoleName'`
-
-
-#Test cross-account access:
-`aws sts get-caller-identity`
-
-
-Then assume roleB and roleC in sequence and verify the resulting identity.
-##Task 4 — IAM policy
-#Validate the JSON:
-`python -m json.tool ci-policy.json`
-
-
-#Simulate selected IAM permissions:
-`aws iam simulate-principal-policy \
-  --policy-source-arn arn:aws:iam::000000000000:user/ci \
-  --action-names ecr:PutImage \
-  --resource-arns arn:aws:ecr:ap-south-1:000000000000:repository/devops-app`
-
-
-##Task 5 — Terraform bug fix
-`terraform fmt
+```bash
+terraform fmt -recursive
 terraform validate
-terraform plan`
+terraform plan -var-file=terraform.tfvars
+terraform apply -var-file=terraform.tfvars
+terraform output
+```
 
+Do not commit `backend.hcl`, state files, `.terraform/`, or private keys. Backend configuration can contain sensitive infrastructure metadata.
 
-Test the role assumption and S3 access with temporary credentials.
+## What happens with local state if two people run apply at the same time?
+
+With local state, each engineer typically has a separate copy of `terraform.tfstate` on their own workstation. There is no shared lock coordinating those two copies.
+
+Both engineers can read an old state snapshot and independently plan changes. They may both try to create or update the same infrastructure. This can cause conflicting operations, duplicate resources, stale state, or one engineer overwriting state changes made by the other when state is later copied around. Local state does not provide team-wide coordination.
+
+## How does S3 + DynamoDB locking prevent this?
+
+Both engineers initialize the same backend key in the same S3 bucket and use the same DynamoDB lock table. Terraform acquires a lock before performing state-changing operations.
+
+- The first operation acquires the lock and proceeds.
+- A concurrent operation sees that the state is locked and waits or fails with a lock message.
+- When the first operation completes, Terraform releases the lock.
+- The next operation can then acquire the lock and continue.
+
+S3 stores the shared state object. Versioning provides recovery points if a state object is overwritten or damaged. Encryption and bucket public-access blocking protect the state at rest and from public exposure.
+
+Important: state locking coordinates Terraform operations using that same backend key. It does not lock unrelated state files, manually executed AWS CLI changes, or a different backend key. State can contain secrets, so tightly restrict S3 and DynamoDB access.
+
+The assignment requests DynamoDB locking, so `dynamodb_table` is configured. Terraform also has native S3 lockfile support in newer releases (`use_lockfile = true`); for a new design, check the current Terraform documentation and your organization standard. Do not remove DynamoDB locking from this assignment implementation unless the requirement is changed.
+
+---
+
+# 3. Task 3 — Multi-Account IAM and Cross-Account Access
+
+## Account A resources
+
+The Terraform uses the `aws.account_a` provider alias and creates:
+
+| Resource | Purpose |
+|---|---|
+| `group1` | Programmatic/CLI-oriented users |
+| `engine` | Member of group1; no console login profile |
+| `ci` | Member of group1; no console login profile |
+| `group2` | Human users who need console and CLI access |
+| `developer-alex` | Member of group2; console login profile |
+| `developer-sam` | Member of group2; console login profile |
+| `roleA` | Broad AWS administration except IAM |
+| `roleB` | Can only assume roleC in Account B |
+
+Group membership is managed with `aws_iam_user_group_membership`.
+
+The group1 policy grants only `sts:AssumeRole` on roleB. roleB's trust policy permits the two named group1 users to assume it. roleB's own permissions policy grants only `sts:AssumeRole` on the exact roleC ARN.
+
+## roleA — administrator except IAM
+
+The roleA inline policy has:
+
+1. An Allow statement for AWS actions (`Action = "*"`, `Resource = "*"`)
+2. An explicit Deny for `iam:*`
+
+An explicit Deny overrides an Allow. This prevents roleA from performing IAM API actions, even though the broad Allow statement exists.
+
+In a real organization, consider whether broad administrative access is needed at all. A permission boundary, service control policy, or more narrowly scoped role may be more appropriate. Also note that denying `iam:*` is literal: it blocks IAM operations including creating or passing IAM roles. If a workflow needs a specific IAM-related operation, design and review a narrow exception carefully rather than broadening access casually.
+
+## roleB — only assumes roleC
+
+roleB's identity policy allows exactly:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": "sts:AssumeRole",
+  "Resource": "arn:aws:iam::111111111111:role/roleC"
+}
+```
+
+It has no S3, EC2, ECS, or other service permissions. roleB itself is a broker role used to obtain a role session in Account B.
+
+## Account B roleC trust relationship
+
+roleC's trust policy names the exact roleB ARN as its trusted AWS principal:
+
+```text
+arn:aws:iam::000000000000:role/roleB
+```
+
+This is deliberately narrower than trusting the whole Account A root principal. The cross-account trust policy is one half of authorization; roleB's identity policy allowing `sts:AssumeRole` is the other half. Both sides must permit the operation.
+
+roleC's permissions policy grants full S3 access only to the named bucket and its objects. Bucket-level and object-level ARNs are different resource forms, so both are included.
+
+## Direct answer 1: Would you give engine and ci IAM users with access keys in production?
+
+No—not as the default production design.
+
+For a CI pipeline running in AWS, I would use an IAM role with short-lived credentials through an identity federation mechanism such as GitHub Actions OIDC, GitLab OIDC, or the CI platform's AWS integration. The role trust policy would restrict the issuer, audience, repository/project, branch or environment claims. The workload receives temporary credentials from AWS STS; there is no long-lived access key to leak or rotate.
+
+For engineers, I would use IAM Identity Center or the organization's federated identity provider, with permission sets and role sessions. This provides centralized lifecycle management, MFA, auditability, and temporary credentials.
+
+If a legacy external system absolutely requires an IAM user access key, treat it as an exception:
+- Scope it to the minimum permissions.
+- Store it in an approved secrets manager.
+- Rotate it on a defined schedule.
+- Monitor its use and alert on unusual activity.
+- Never put it in source code, images, shell history, or CI logs.
+- Have a documented migration plan to federation.
+
+The assignment asks for IAM users, so the code creates `engine` and `ci`, but deliberately does not create access keys.
+
+## Direct answer 2: Why trust roleB's ARN instead of Account A root?
+
+Trusting:
+
+```text
+arn:aws:iam::000000000000:root
+```
+
+in a role trust policy means the Account A principal is trusted as an account. It does not mean only the root user can assume the role. Account A administrators can potentially authorize other identities in Account A to assume roleC by granting them the required identity permission, subject to other controls.
+
+Trusting:
+
+```text
+arn:aws:iam::000000000000:role/roleB
+```
+
+limits the trusted principal to that specific role identity. It reduces the chance that another Account A user or role can be granted access to roleC without changing Account B's trust policy.
+
+This is least privilege at the trust boundary. It is still important to protect roleB itself: tightly control who can assume roleB and who can modify its trust and permissions policies.
+
+---
+
+# 4. Task 4 — Least-Privilege CI Policy
+
+The policy is in `task3-4-iam/policies/ci-deploy-policy.json`. Terraform renders the template with the specific ARNs and attaches it directly to the `ci` user.
+
+## What the policy permits
+
+### ECR image push
+
+`ecr:GetAuthorizationToken` requires `Resource: "*"`, because ECR does not support repository-level resource scoping for that authorization-token action.
+
+The actual image push and repository inspection actions are scoped to one repository ARN. The policy does not grant push access to every repository in the account.
+
+### ECS deployment
+
+The CI principal can:
+- Register a task definition
+- Describe a task definition
+- Update and describe one named ECS service
+
+`ecs:RegisterTaskDefinition` uses `Resource: "*"` because task definition registration does not support the same narrow resource-level restriction as service updates. `ecs:UpdateService` and `ecs:DescribeServices` are scoped to the exact service ARN.
+
+The policy also grants `iam:PassRole` only for the two exact task roles used by that service, and only when passed to `ecs-tasks.amazonaws.com`. This is essential because registering a task definition may reference an execution role and an application task role.
+
+### S3 build artifact read
+
+The policy grants `s3:GetObject` and `s3:GetObjectVersion` on objects in one bucket, plus `s3:ListBucket` and `s3:GetBucketLocation` on the bucket ARN.
+
+## What is deliberately excluded and why?
+
+- `ecr:CreateRepository`, `ecr:DeleteRepository`, and repository policy changes: CI should not administer repository infrastructure.
+- ECR actions on all repositories: image publishing is restricted to one repository.
+- `ecs:CreateService`, `ecs:DeleteService`, `ecs:DeleteCluster`, and cluster administration: the pipeline deploys an existing service; it does not own the cluster lifecycle.
+- `ecs:RunTask` and `ecs:ExecuteCommand`: not required for the stated deployment flow.
+- `iam:CreateRole`, `iam:AttachRolePolicy`, and `iam:PutRolePolicy`: CI must not create or rewrite IAM permissions.
+- Broad `iam:PassRole`: only the exact ECS task roles may be passed to ECS tasks.
+- S3 write/delete actions: build artifacts are read-only for this principal.
+- `s3:*` and `Resource: "*"`: these would violate the bucket/repository/service scope.
+
+The two `Resource: "*"` cases are intentional service API limitations, not a general wildcard grant. They are paired with narrow action lists. Always validate the final rendered policy with IAM Access Analyzer and a real pipeline test.
+
+## Deployment workflow expected by this policy
+
+1. CI authenticates to AWS using short-lived credentials.
+2. CI requests an ECR authorization token.
+3. CI pushes an image to the named ECR repository.
+4. CI registers a new ECS task definition revision with the new image and the approved task roles.
+5. CI updates only the named ECS service to use the new task definition.
+6. CI may read build artifacts from the named S3 bucket.
+
+If the pipeline also needs to upload artifacts, write logs, create a task definition file in S3, or inspect other resources, add only the specific required actions and resource ARNs after confirming the need.
+
+---
+
+# 5. Task 5 — Find and Fix the Bug
+
+The supplied code contains two distinct issues.
+
+## Bug 1: Wrong principal ARN in the trust policy
+
+The broken principal was:
+
+```text
+arn:aws:iam::000000000000:user/roleB
+```
+
+That ARN identifies an IAM **user** named `roleB`. But the assignment says roleB is an IAM **role**. The correct ARN is:
+
+```text
+arn:aws:iam::000000000000:role/roleB
+```
+
+IAM user ARNs and IAM role ARNs have different resource paths (`user/` versus `role/`). The trust policy must identify the actual role that is calling `sts:AssumeRole`.
+
+The corrected Terraform data source in this project uses the role ARN:
+
+```hcl
+data "aws_iam_policy_document" "role_c_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::000000000000:role/roleB"]
+    }
+  }
+}
+```
+
+## Bug 2: The S3 permissions policy uses an invalidly broad resource scope for the requirement
+
+The supplied permissions policy grants:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": "s3:*",
+  "Resource": "*"
+}
+```
+
+That grants S3 permissions across all resources the role can reach, not just one named bucket. It violates the requirement that roleC have full access to a single named bucket.
+
+S3 has bucket-level and object-level resources:
+- Bucket ARN: `arn:aws:s3:::bucket-name`
+- Object ARN: `arn:aws:s3:::bucket-name/*`
+
+The corrected policy scopes bucket-level actions to the bucket ARN and object actions to the object ARN pattern. The Account B roleC policy in `main.tf` demonstrates this separation.
+
+Note: the supplied statement's wildcard policy is not necessarily syntactically invalid JSON or an AWS IAM syntax error. The defect is its authorization scope: it is dangerously broader than the stated one-bucket requirement. Calling this out precisely is important in a senior-level review.
+
+---
+
+# 6. Validation and operational commands
+
+## Terraform formatting and validation
+
+Run in each root stack:
+
+```bash
+terraform fmt -recursive
+terraform init
+terraform validate
+terraform plan
+```
+
+For the EC2 stack, initialize with the backend config:
+
+```bash
+terraform init -backend-config=backend.hcl -migrate-state
+terraform plan -var-file=terraform.tfvars
+```
+
+For IAM, configure the two AWS CLI profiles first:
+
+```bash
+aws configure --profile account-a
+aws configure --profile account-b
+
+aws sts get-caller-identity --profile account-a
+aws sts get-caller-identity --profile account-b
+```
+
+Ensure the caller identities show the expected accounts before running Terraform.
+
+## Cross-account assumption test
+
+After applying Task 3, use an identity allowed to assume roleB:
+
+```bash
+aws sts assume-role \
+  --profile account-a \
+  --role-arn arn:aws:iam::000000000000:role/roleB \
+  --role-session-name validate-roleB
+```
+
+Use the returned temporary credentials (or configure a named profile with `source_profile` and `role_arn`) to assume roleC:
+
+```bash
+aws sts assume-role \
+  --profile role-b-session \
+  --role-arn arn:aws:iam::111111111111:role/roleC \
+  --role-session-name validate-roleC
+```
+
+Then verify the role session identity:
+
+```bash
+aws sts get-caller-identity --profile role-c-session
+```
+
+Test an allowed operation against the configured bucket, then test a denied operation against a different bucket. A correct least-privilege implementation should allow the named bucket and deny unrelated buckets, subject to any other policies or organization controls.
+
+## IAM policy validation
+
+Recommended checks:
+- IAM Access Analyzer policy validation
+- IAM Policy Simulator for representative actions
+- CloudTrail review of `AssumeRole`, ECR, ECS, and S3 API calls
+- A negative test proving CI cannot write to the artifact bucket or update a different ECS service
+- A negative test proving an unrelated Account A role cannot assume roleC
+
+## State and secrets hygiene
+
+- Protect Terraform state as sensitive data; it may contain resource metadata and sensitive values.
+- Enable S3 versioning and encryption; restrict bucket and DynamoDB access.
+- Use separate state keys for separate environments/stacks.
+- Do not commit `.tfstate`, `.tfstate.backup`, `.terraform/`, `*.tfvars` containing secrets, SSH private keys, or generated credentials.
+- Use remote execution/CI with OIDC and short-lived AWS credentials where possible.
+- Review `terraform plan` before every production apply.
+- Use approvals for production and protected infrastructure changes.
+- Run drift detection and policy validation regularly.
+
+---
+
+# 7. Assumptions and implementation boundaries
+
+1. The VPC, subnet, security groups, ECS cluster, ECS service, ECR repository, task execution role, task role, and target S3 bucket are existing resources. This assignment focuses on EC2 provisioning and IAM access control rather than creating a full application platform.
+2. Account A and Account B are separate AWS accounts. Provider profiles must authenticate to the correct account.
+3. The example account IDs are placeholders and must be replaced.
+4. The sample uses the same `target_bucket_name` for roleC's one-bucket access and the CI build-artifact read bucket to keep the sample compact. For a real system, define separate variables and use separate bucket names if these are different data stores.
+5. The group2 console login profiles are created with generated initial passwords and `password_reset_required = true`. Terraform does not output the generated password. Follow your organization's secure onboarding procedure.
+6. Group2 users are not automatically given an IAM user access key. CLI access should preferably use IAM Identity Center or temporary role credentials.
+7. The CI policy includes the minimum documented API actions for the stated deployment path. Some deployment tools may call additional Describe/List APIs; add them only after observing and documenting the actual need.
+8. `roleA` trusts Account A's account principal in this example. In production, narrow the roleA trust to specific federated identities or approved roles and enforce MFA/conditions where applicable.
+9. A role trust policy alone is not sufficient for cross-account role assumption: the caller also needs an identity policy allowing `sts:AssumeRole`, and organization-level controls must not deny it.
