@@ -1,62 +1,52 @@
+module "ec2_instances" {
 
-# Four regular EC2 instances
+  source = "./modules/ec2"
 
-resource "aws_instance" "regular" {
+  ami_id            = var.ami_id
+  subnet_id         = var.subnet_id
+  security_group_ids = var.security_group_ids
 
-  for_each = {
-    for name, config in var.instances :
-    name => config
-    if name != var.protected_instance_name
-  }
+  environment = var.environment
+  owner       = var.owner
 
-  ami                    = var.ami_id
-  instance_type          = each.value.instance_type
-  subnet_id              = var.subnet_id
-  vpc_security_group_ids = var.security_group_ids
-  key_name               = each.value.key_name
+  instances = {
 
-  root_block_device {
-    volume_type = each.value.volume_type
-    volume_size = each.value.volume_size
-    iops        = each.value.iops
-  }
+    app-server-01 = {
+      instance_type = "t3.micro"
+      volume_type   = "gp3"
+      volume_size   = 20
+      key_name      = "dev-key-01"
+    }
 
-  tags = {
-    Name        = each.key
-    Environment = var.environment
-    Owner       = var.owner
-  }
-}
+    app-server-02 = {
+      instance_type = "t3.small"
+      volume_type   = "gp2"
+      volume_size   = 30
+      key_name      = "dev-key-02"
+    }
 
-# Protected EC2 instance
+    app-server-03 = {
+      instance_type = "t3.medium"
+      volume_type   = "io1"
+      volume_size   = 50
+      iops          = 3000
+      key_name      = "dev-key-03"
+    }
 
-resource "aws_instance" "protected" {
+    app-server-04 = {
+      instance_type = "t3.large"
+      volume_type   = "gp3"
+      volume_size   = 40
+      key_name      = "dev-key-04"
+    }
 
-  for_each = {
-    for name, config in var.instances :
-    name => config
-    if name == var.protected_instance_name
-  }
-
-  ami                    = var.ami_id
-  instance_type          = each.value.instance_type
-  subnet_id              = var.subnet_id
-  vpc_security_group_ids = var.security_group_ids
-  key_name               = each.value.key_name
-
-  root_block_device {
-    volume_type = each.value.volume_type
-    volume_size = each.value.volume_size
-    iops        = each.value.iops
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
-
-  tags = {
-    Name        = each.key
-    Environment = var.environment
-    Owner       = var.owner
+    app-server-05 = {
+      instance_type   = "t3.xlarge"
+      volume_type     = "io2"
+      volume_size     = 100
+      iops            = 3000
+      key_name        = "dev-key-05"
+      prevent_destroy = true
+    }
   }
 }
