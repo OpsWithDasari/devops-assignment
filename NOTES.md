@@ -116,28 +116,132 @@ No additional EC2 resource block is required.
 - Outputs
 - Resource tagging
 
-## Task 2 — Remote State and Locking
 
-Initially, Terraform stores its state locally in `terraform.tfstate`.
+# Task 2 - Remote State and State Locking
 
-If two engineers run Terraform apply simultaneously using independent local state files, Terraform cannot coordinate their operations. Both engineers might attempt to modify the same infrastructure, causing conflicting resource changes, duplicate resources or inconsistent state.
+## 1. Objective
 
-To address this, I configured an S3 backend for centralized remote state storage and a DynamoDB table for state locking.
+Configure Terraform remote state using:
 
-**S3 responsibilities:**
-- Stores Terraform state centrally.
-- Allows authorized team members to access shared state.
-- Supports versioning for state recovery.
-- Supports server-side encryption.
+- Amazon S3 for remote state storage.
+- DynamoDB for state locking.
+- S3 versioning for state recovery.
+- Server-side encryption for data protection.
 
-**DynamoDB responsibilities:**
-- Provides a lock mechanism during Terraform operations.
-- Prevents simultaneous state modifications.
-- Prevents multiple engineers from modifying the same state concurrently.
+## 2. S3 Backend
 
-When one engineer runs Terraform apply, Terraform acquires the state lock. Another engineer attempting a conflicting operation cannot acquire the same lock until it is released.
+Terraform state is stored in:
 
-This helps prevent concurrent state modifications and reduces the risk of infrastructure inconsistencies.
+Bucket: my-company-terraform-state-2026
+
+Key: ec2-multi-instance/dev/terraform.tfstate
+
+Region: ap-south-1
+
+Encryption: Enabled
+
+Versioning: Enabled
+
+Public access: Blocked
+
+## 3. DynamoDB State Locking
+
+DynamoDB table:
+
+terraform-state-lock
+
+Partition key:
+
+LockID (String)
+
+Terraform uses this table to coordinate access to the state file.
+
+## 4. Problem With Local State
+
+Previously, Terraform state was stored locally in terraform.tfstate.
+
+If two engineers executed terraform apply simultaneously
+from different machines, each machine could have its own
+independent state file.
+
+This creates risks:
+
+- Both engineers may believe they own the latest state.
+- Both may attempt to modify the same AWS resources.
+- One engineer may overwrite or lose state updates.
+- State drift and inconsistent infrastructure tracking may occur.
+
+Local state locking, when supported, only coordinates
+operations sharing the same local state and lock mechanism.
+It does not coordinate independent machines.
+
+## 5. How Remote State Locking Solves This
+
+With the S3 backend and DynamoDB locking:
+
+1. Engineer A executes terraform apply.
+2. Terraform requests a lock using DynamoDB.
+3. DynamoDB allows Engineer A to acquire the lock.
+4. Engineer A executes the Terraform changes.
+5. Engineer B attempts terraform apply.
+6. Terraform detects that the state is already locked.
+7. Engineer B's operation waits or fails with a lock error.
+8. After Engineer A completes, Terraform releases the lock.
+9. Engineer B can then acquire the lock and proceed.
+
+This prevents concurrent Terraform operations against
+the same state from proceeding simultaneously.
+
+## 6. Benefits
+
+- Centralized state storage.
+- Prevents concurrent state modifications.
+- Supports multiple engineers and CI/CD pipelines.
+- S3 versioning enables recovery of previous state versions.
+- Encryption protects state data.
+- Better infrastructure management and collaboration.
+
+## 7. Production Best Practices
+
+- Use a dedicated S3 bucket for Terraform state.
+- Enable S3 versioning.
+- Enable SSE-KMS encryption for sensitive environments.
+- Block public access.
+- Apply least-privilege IAM policies.
+- Restrict access to the state bucket.
+- Use separate state keys for dev, test and production.
+- Enable CloudTrail data events for S3 auditing.
+- Never commit terraform.tfstate to Git.
+- Never manually delete a lock while Terraform is running.
+- Use terraform force-unlock only after verifying that
+  the lock belongs to an abandoned operation.
+
+## 8. Important Commands
+
+Initialize backend:
+
+terraform init
+
+Migrate local state:
+
+terraform init -migrate-state
+
+Check state:
+
+terraform state list
+
+Create execution plan:
+
+terraform plan
+
+Apply changes:
+
+terraform apply
+
+Inspect state:
+
+terraform show
+
 
 ## Task 3 — Multi-Account IAM and Cross-Account Access
 
