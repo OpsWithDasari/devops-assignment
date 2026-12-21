@@ -1,12 +1,12 @@
-# Multi-Instance EC2 Provisioning
+## Multi-Instance EC2 Provisioning
 
-## 1. Objective
+### 1. Objective
 
 Provision five EC2 instances using a reusable Terraform module.
 
 All five instances are configured through one map variable named `instances`.
 
-## 2. Instance Configuration
+### 2. Instance Configuration
 
 | Instance | Instance Type | Volume Type | Size | Key Pair |
 |---|---|---|---|---|
@@ -16,7 +16,7 @@ All five instances are configured through one map variable named `instances`.
 | app-server-04 | t3.large | gp3 | 40 GB | dev-key-04 |
 | app-server-05 | t3.xlarge | io2 | 100 GB | dev-key-05 |
 
-## 3. Single Input Variable
+### 3. Single Input Variable
 
 The instances map contains all EC2 configuration details.
 
@@ -28,7 +28,7 @@ Benefits:
 - Makes instance configuration easier to maintain.
 - Allows adding or removing instances through configuration.
 
-## 4. EBS Volume Configuration
+### 4. EBS Volume Configuration
 
 Different root volume types are configured:
 
@@ -41,7 +41,7 @@ The io1 and io2 volumes have IOPS explicitly configured.
 
 All root volumes are encrypted.
 
-## 5. Lifecycle Protection
+### 5. Lifecycle Protection
 
 Protected instance: app-server-05.
 
@@ -64,7 +64,7 @@ Note: Removing the entire protected resource configuration can
 remove this protection. Keep the resource block in configuration
 and use additional AWS IAM controls and backups for protection.
 
-## 6. Tagging
+### 6. Tagging
 
 Every EC2 instance receives:
 
@@ -78,7 +78,7 @@ These tags help with:
 - Environment separation.
 - Operational ownership.
 
-## 7. Outputs
+### 7. Outputs
 
 Two output maps are created:
 
@@ -87,7 +87,7 @@ Two output maps are created:
 
 These outputs can be consumed by other Terraform modules.
 
-## 8. Security
+### 8. Security
 
 - Root EBS volumes are encrypted.
 - Existing approved key pairs are used.
@@ -97,14 +97,14 @@ These outputs can be consumed by other Terraform modules.
 - Store Terraform state securely in an encrypted S3 backend.
 - Enable state locking using S3 lockfiles.
 
-## 9. Scalability
+### 9. Scalability
 
 To provision another EC2 instance, add one entry to the
 instances map.
 
 No additional EC2 resource block is required.
 
-## 10. Important Terraform Concepts
+### 10. Important Terraform Concepts
 
 - Modules
 - Variables
@@ -116,7 +116,7 @@ No additional EC2 resource block is required.
 - Outputs
 - Resource tagging
 
-### Task 2 — Remote State and Locking
+## Task 2 — Remote State and Locking
 
 Initially, Terraform stores its state locally in `terraform.tfstate`.
 
@@ -139,7 +139,7 @@ When one engineer runs Terraform apply, Terraform acquires the state lock. Anoth
 
 This helps prevent concurrent state modifications and reduces the risk of infrastructure inconsistencies.
 
-### Task 3 — Multi-Account IAM and Cross-Account Access
+## Task 3 — Multi-Account IAM and Cross-Account Access
 
 **1. Would I provide engine and ci IAM users with access keys in production?**
 
@@ -163,7 +163,7 @@ This follows the principle of least privilege and reduces the risk of unauthoriz
 
 The source principal must still have permission to call `sts:AssumeRole`, and applicable SCPs, permission boundaries and explicit denies must also be considered.
 
-### Task 4 — Least-Privilege IAM Policy
+## Task 4 — Least-Privilege IAM Policy
 
 I created a custom IAM policy for the CI user instead of attaching broad managed policies such as PowerUserAccess or AdministratorAccess.
 
@@ -188,7 +188,7 @@ I followed the principle of least privilege by granting only the permissions nec
 
 Some ECS task-definition APIs require wildcard resource scope. Where AWS supports resource-level restrictions, these should be applied and validated against the service authorization reference.
 
-### Task 5 — Find and Fix the Bug
+## Task 5 — Find and Fix the Bug
 
 I identified two issues in the original Terraform configuration.
 
