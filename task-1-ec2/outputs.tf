@@ -1,25 +1,9 @@
-
-locals {
-  all_instances = merge(
-    aws_instance.regular,
-    aws_instance.protected
-  )
-}
-
 output "instance_ids" {
-  description = "Map of instance names to EC2 IDs"
-
-  value = {
-    for name, instance in local.all_instances :
-    name => instance.id
-  }
+  description = "Map of instance name to instance ID"
+  value       = module.ec2_instances.instance_ids
 }
 
 output "private_ips" {
-  description = "Map of instance names to private IPs"
-
-  value = {
-    for name, instance in local.all_instances :
-    name => instance.private_ip
-  }
+  description = "Map of instance name to private IP"
+  value       = module.ec2_instances.private_ips
 }
