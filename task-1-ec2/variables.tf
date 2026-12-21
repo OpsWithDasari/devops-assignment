@@ -1,44 +1,33 @@
-
 variable "aws_region" {
-  type    = string
-  default = "ap-south-1"
+  description = "AWS region"
+  type        = string
+  default     = "ap-south-1"
 }
 
 variable "ami_id" {
-  type = string
+  description = "Amazon Linux AMI ID"
+  type        = string
 }
 
 variable "subnet_id" {
-  type = string
+  description = "Subnet where EC2 instances will be launched"
+  type        = string
 }
 
 variable "security_group_ids" {
-  type = list(string)
+  description = "Security group IDs"
+  type        = list(string)
+  default     = []
 }
 
 variable "environment" {
-  type    = string
-  default = "Dev"
+  description = "Environment name"
+  type        = string
+  default     = "dev"
 }
 
 variable "owner" {
-  type    = string
-  default = "DevOps-Team"
-}
-
-variable "protected_instance_name" {
-  type    = string
-  default = "production-db"
-}
-
-variable "instances" {
-  description = "Configuration for all EC2 instances"
-
-  type = map(object({
-    instance_type = string
-    volume_type   = string
-    volume_size   = number
-    key_name      = string
-    iops          = optional(number)
-  }))
+  description = "Resource owner"
+  type        = string
+  default     = "SRE-Team"
 }
